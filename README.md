@@ -2,30 +2,57 @@
 
 # MAJOR CHAPTER 1 SPOILERS!!! IF YOU HAVE NOT FINISHED CHAPTER 1, YOU SHOULD LEAVE NOW!
 
-A GTA VI mod that keeps Jason's house on Key Lento the way it was before the fire at the end of Chapter 1, inside and out, for the rest of the game.
+A GTA VI mod that gives Jason his house on Key Lento back after Chapter 1: the house as it was before the fire, inside and out, **and working as a real safehouse again**. The game's own map icon, bed (Jason gets in and sleeps), wardrobe, shower and the rest all work, the way they do in Chapter 1.
+
+New in v1.2: the real safehouse. A small tool marks the house as Jason's in your save, so the game itself switches the safehouse back on. The mod's own SLEEP and WARDROBE prompts from v1.1 are now only a fallback.
 
 ## Requirements
-- GTA VI build 1.0.2.1
+- GTA VI build 1.0.2.1 on VODKA
 - [VISE](https://github.com/letilav0/VISE) with its Luau scripts plugin (vise-luau)
+- For the safehouse tool: [GTA6SaveEditor, Xbox (VODKA) edition](https://github.com/quzopl/astraxo-gta6-save-editor/releases) (`GTA6SaveEditor-Xbox-win64.zip`, extracted anywhere). The tool uses its save packer; you don't need to open the editor itself.
+- Optional: the GTA VI disc golf mod (its spawner plugin and basket model) to get a disc golf basket and a disc in the yard.
 
 ## Install
-1. Copy `scripts\jasons_house_safehouse.luau` into your VISE `scripts` folder (the one next to `vise.ini`).
-2. Start the game (or, if it's running, VISE loads the script by itself).
-3. Go to the house. You should see `Jason house: outside restored` and `Jason house: inside restored` in `vise.log`.
+1. Unzip `jasons-house-safehouse-v1.2.zip` into your VODKA folder (the one with `vise.ini`). You get:
+   - `scripts\jasons_house_safehouse.luau`: the mod
+   - `JasonsHouse-Tools\Own-JasonsHouse.bat` and `Own-JasonsHouse.ps1`: the safehouse tool
+2. Close the game. Double-click `JasonsHouse-Tools\Own-JasonsHouse.bat`.
+   - It finds your saves, the game and the save editor by itself (or asks for them).
+   - Pick the save to give Jason his house. Pick a save you made by hand: the game also autosaves into one of the slots.
+   - It backs up **all** your saves to `Documents\JasonsHouse-backups` first, then writes the changed save as a new version next to the old one.
+3. Start the game and load that save. Go to the house.
 
-## Uninstall / switch off
-Delete the file, or open it and set `local ENABLED = false`. The mod never writes to your save, so the game's own house comes back.
+From then on the game keeps the house as Jason's in every save you make from that game.
+
+## What the safehouse tool changes
+Only two things in the save you pick, both copied from how every Chapter 1 save has them:
+- Jason's house as an owned property in the inventory (property `0x85e736e9` under `property_storage`, with its parking container and garage).
+- The house's estate entry (`0x4fdf20e8`) switched on.
+
+It decrypts and re-encrypts the save with GTA6SaveEditor's own packer, reads the result back to check it, and only then writes it. If anything doesn't check out it stops and writes nothing.
+
+**Undo:** delete the new version folder it names (for example `...\SARC0012~...\v3`; the old `v2` is still there), or put back the backup from `Documents\JasonsHouse-backups`.
+
+## Settings (top of `scripts\jasons_house_safehouse.luau`)
+- `ENABLED`: `false` switches the mod off.
+- `OWN_PROMPTS`, `OWN_MAP_ICON`: fallback for a save where the house is **not** owned. Set both to `true` to get the v1.1 features instead: a SLEEP prompt (clock +8 hours), a WARDROBE prompt (3 outfits kept in your save; needs `game_ui.luau` in `scripts\lib`) and a safehouse icon. Leave them `false` with the safehouse tool, or you get two of everything.
+- `YARD_DISC_GOLF`: `false` leaves out the basket and disc.
 
 ## How it works
 When you are within 300 m of the house, the script:
 - turns off the burnt map groups (`ky_35_billionaire_house_fire`, aftermath, broken steps and roof) and turns on the whole house (`ky_35_billionaire_house_1`, fixed steps, completed roof);
 - sets the 48 layers (entity sets) of the interior `ky35_hse_1_gfa_bespoke` to the Chapter 1 layout: 9 on, the rest off.
 
-It checks every couple of seconds and only changes what differs.
+It checks every couple of seconds and only changes what differs. Everything you can use in the house comes from the game's own real-estate system, which runs because the save says Jason owns the house.
 
 ## Known limits
+- The roof-repair ladder from the early optional mission is still on the side of the house.
 - Missions at the house after Chapter 1 may expect the burnt or rebuilt house. If a mission or cutscene looks wrong there, set `ENABLED = false` for that mission.
 - Install it after the end of Chapter 1, or switch it off while you play that ending, so the fire scene plays as written.
-- Made for build 1.0.2.1; other builds may use different names or layers.
+- Made for build 1.0.2.1; other builds may use different names, layers or save layouts.
 
 No game files are included.
+
+## Credits
+- [VISE](https://github.com/letilav0/VISE) by letilav0.
+- The save packer is [GTA6SaveEditor, Xbox (VODKA) edition](https://github.com/quzopl/astraxo-gta6-save-editor), based on Astra XO by JazzBuzz and Save Garage by NotHGM; the owned-property layout follows Save Garage's research. This mod only calls the editor you download; none of its code is included.
