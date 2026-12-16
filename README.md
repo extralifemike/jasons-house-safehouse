@@ -1,5 +1,7 @@
 # Jason's House - A Post-Chapter 1 Safehouse
 
+MAJOR CHAPTER 1 SPOILERS!!! IF YOU HAVE NOT FINISHED CHAPTER 1, YOU SHOULD LEAVE!
+
 A GTA VI mod that keeps Jason's house on Key Lento the way it was before the fire at the end of Chapter 1, inside and out, for the rest of the game.
 
 ## Requirements
