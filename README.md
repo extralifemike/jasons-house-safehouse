@@ -19,6 +19,7 @@ v1.2: the real safehouse. A small tool marks the house as Jason's in your save, 
    - `JasonsHouse-Tools\Own-JasonsHouse.bat`, `Own-JasonsHouse.ps1` and `jh-savepack.exe`: the safehouse tool
 2. Close the game. Double-click `JasonsHouse-Tools\Own-JasonsHouse.bat`.
    - It finds your saves and the game by itself (or asks for them).
+   - The list marks the saves that already have the house with `[has the house]`. Saves from Chapter 1 always show it, because the house is still Jason's there.
    - Pick the save to give Jason his house. Each save is listed with its slot name (for example `SARC0015`). When the game starts it loads your newest save, often the autosave, so either pick that one or load the save you picked from the Load menu.
    - It backs up **all** your saves to `Documents\JasonsHouse-backups` first, then writes the changed save as a new version next to the old one.
 3. Start the game and load **that** save. Go to the house.

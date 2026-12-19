@@ -139,11 +139,56 @@ foreach ($user in Get-ChildItem -LiteralPath $SavesRoot -Directory) {
 }
 $slots = $slots | Sort-Object Name
 if (-not $slots) { Fail 'no story saves found' }
+
+# Which saves already have the house: the same test as the edit below (house property 0x85e736e9 in the property
+# slot of the inventory's main list, and no estate entry 0x4fdf20e8 left with its flag at 0), on each save's newest
+# version, decrypted by jh-savepack into a temp file that is deleted right after.
+function Get-HouseMark($s) {
+    $tmp = Join-Path $env:TEMP ("jh-look-" + [guid]::NewGuid().ToString('N') + '.jsav')
+    try {
+        $o = & $Packer unpack $Game (Join-Path $s.Ver.FullName "$($s.Data)") $tmp 2>&1 | Out-String
+        if ($o -notmatch '"ok":\s*true' -or -not (Test-Path -LiteralPath $tmp)) { return '?' }
+        $b = [IO.File]::ReadAllBytes($tmp)
+        if ($L1.GetString($b, 0, 4) -ne 'JSAV') { return '?' }
+        $n = [BitConverter]::ToUInt32($b, 8) + [BitConverter]::ToUInt32($b, 12)
+        $inv = $null; $flagOff = $false
+        for ($i = 0; $i -lt $n; $i++) {
+            $o2 = 16 + 20 * $i
+            $txt = $L1.GetString($b, [BitConverter]::ToUInt32($b, $o2 + 12), [BitConverter]::ToUInt32($b, $o2 + 16))
+            if ([BitConverter]::ToUInt32($b, $o2) -eq [uint32]3556088414) { $inv = $txt }
+            if ($txt.Contains('{"$key":"0x4fdf20e8","$0x67d26872":0,')) { $flagOff = $true }
+        }
+        if (-not $inv) { return '?' }
+        $p0 = $inv.IndexOf('"$0x789bdd41":'); if ($p0 -lt 0) { return '?' }
+        $m0 = $inv.IndexOf('"$0xfc8f2620":', $p0 + 1); if ($m0 -lt 0) { return '?' }
+        $cols = @{}
+        foreach ($key in '$0xbe8e255c', '$0x12ae4287') {
+            $k = $inv.IndexOf('"' + $key + '":', $m0); if ($k -lt 0) { return '?' }
+            $a = $inv.IndexOf('[', $k); $z = $inv.IndexOf(']', $a)
+            $cols[$key] = @($inv.Substring($a + 1, $z - $a - 1).Split(',') | ForEach-Object { $_.Trim() })
+        }
+        $it = $cols['$0xbe8e255c']; $sl = $cols['$0x12ae4287']
+        if ($it.Count -ne $sl.Count) { return '?' }
+        for ($i = 0; $i -lt $it.Count; $i++) {
+            if ($it[$i] -eq '2246522601' -and $sl[$i] -eq '3919519363') { if ($flagOff) { return 'part' } else { return 'yes' } }
+        }
+        return 'no'
+    } catch { return '?' } finally { Remove-Item -LiteralPath $tmp -ErrorAction SilentlyContinue }
+}
 if (-not $Slot) {
+    Say ''
+    Write-Host -NoNewline ('Checking which of your {0} saves already have the house' -f $slots.Count)
+    foreach ($s in $slots) { $s | Add-Member -NotePropertyName House -NotePropertyValue (Get-HouseMark $s) -Force; Write-Host -NoNewline '.' }
+    Say ''
     Say ''
     Say 'Your story saves:'
     $i = 0
-    foreach ($s in $slots) { $i++; Say ('  {0,2}. {1}  {2,-40} {3,5:N1}%  {4:yyyy-MM-dd HH:mm}' -f $i, $s.Name, $s.Title, $s.Pct, $s.Time) }
+    foreach ($s in $slots) {
+        $i++
+        $mark = switch ($s.House) { 'yes' { '[has the house]' } 'part' { '[house, not finished]' } '?' { '[could not check]' } default { '' } }
+        $line = '  {0,2}. {1}  {2,-40} {3,5:N1}%  {4:yyyy-MM-dd HH:mm}  {5}' -f $i, $s.Name, $s.Title, $s.Pct, $s.Time, $mark
+        if ($s.House -eq 'yes') { Write-Host $line -ForegroundColor Green } else { Say $line }
+    }
     Say ''
     Say 'Tip: when the game starts it loads your newest save (often the autosave). Pick that one, or pick any save and load it from the Load menu.'
     $pick = Read-Host 'Number of the save to give Jason his house'
