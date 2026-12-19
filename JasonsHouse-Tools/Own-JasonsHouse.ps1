@@ -27,34 +27,67 @@ function Say($t) { Write-Host $t }
 function Fail($t) { Write-Host ''; Write-Host "STOPPED: $t" -ForegroundColor Red; Write-Host 'Nothing was written to your saves.'; exit 1 }
 
 # ---------------- where things are ----------------
+# No fixed folder names: VODKA builds name their AppData folder differently (app.skuza.vodka, app.vglalala.vodka-rdna,
+# larp, ...). Every launcher-config.json and every data\7952987A\saves under AppData\Roaming and AppData\Local is
+# looked at; the saves folder with the most recently written save is the one in use. If there is more than one,
+# the player is shown them all and can pick another. -Data / -Game override, and a path typed once is remembered in
+# jh-paths.json next to this tool.
 function Read-Json($p) { try { return Get-Content -LiteralPath $p -Raw -Encoding UTF8 | ConvertFrom-Json } catch { return $null } }
-$cfg = Read-Json (Join-Path $env:APPDATA 'app.skuza.vodka\launcher-config.json')
-$choice = Read-Json (Join-Path $env:USERPROFILE 'GTA6SaveEditor\xbox_paths.json')
-function CfgPath($key) {
-    if (-not $cfg) { return $null }
-    if ($cfg.paths -and $cfg.paths.$key) { return [string]$cfg.paths.$key }
-    if ($cfg.$key) { return [string]$cfg.$key }
-    return $null
+$Remember = Join-Path $PSScriptRoot 'jh-paths.json'
+$kept = Read-Json $Remember
+$found = @()   # @{ Data; Game; Newest }
+function Add-Found([string]$d, [string]$g) {
+    if (-not $d) { return }
+    $sr = Join-Path $d "$TITLE\saves"
+    if (-not (Test-Path -LiteralPath $sr -PathType Container)) { return }
+    $full = (Resolve-Path -LiteralPath $d).Path
+    foreach ($f in $script:found) { if ($f.Data -eq $full) { if ($g -and -not $f.Game) { $f.Game = $g }; return } }
+    $newest = Get-ChildItem -LiteralPath $sr -Recurse -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    $script:found += [pscustomobject]@{ Data = $full; Game = $g; Newest = $(if ($newest) { $newest.LastWriteTime } else { [datetime]::MinValue }) }
 }
 if (-not $Data) {
-    $tries = @()
-    if ($choice -and $choice.data) { $tries += [string]$choice.data }
-    if (CfgPath 'dataDir') { $tries += (CfgPath 'dataDir') }
-    if (CfgPath 'larpExe') { $tries += (Join-Path (Split-Path (CfgPath 'larpExe')) 'data') }
-    if ($env:LOCALAPPDATA) { $tries += (Join-Path $env:LOCALAPPDATA 'larp\data') }
-    foreach ($t in $tries) { if ($t -and (Test-Path -LiteralPath (Join-Path $t "$TITLE\saves"))) { $Data = $t; break } }
+    if ($kept -and $kept.data) { Add-Found ([string]$kept.data) ([string]$kept.game) }
+    foreach ($root in @($env:APPDATA, $env:LOCALAPPDATA)) {
+        if (-not $root -or -not (Test-Path -LiteralPath $root)) { continue }
+        foreach ($app in Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue) {
+            $c = Read-Json (Join-Path $app.FullName 'launcher-config.json')
+            $cd = $null; $cg = $null
+            if ($c) {
+                $pp = if ($c.paths) { $c.paths } else { $c }
+                if ($pp.dataDir) { $cd = [string]$pp.dataDir }
+                if ($pp.gameDir) { $cg = [string]$pp.gameDir }
+                if (-not $cd -and $pp.larpExe) { $cd = Join-Path (Split-Path ([string]$pp.larpExe)) 'data' }
+            }
+            if ($cd) { Add-Found $cd $cg }
+            Add-Found (Join-Path $app.FullName 'data') $cg
+        }
+    }
+    $found = @($found | Sort-Object Newest -Descending)
+    if ($found.Count -eq 1) { $Data = $found[0].Data; if (-not $Game) { $Game = $found[0].Game } }
+    elseif ($found.Count -gt 1) {
+        Say 'Found GTA VI saves in more than one place (newest first):'
+        for ($i = 0; $i -lt $found.Count; $i++) { Say ('  {0}. {1}   (last save {2:yyyy-MM-dd HH:mm})' -f ($i + 1), $found[$i].Data, $found[$i].Newest) }
+        $ans = Read-Host 'Press Enter for 1 (the one you played last), or type another number'
+        $k = 0; if ($ans -match '^\d+$' -and [int]$ans -ge 1 -and [int]$ans -le $found.Count) { $k = [int]$ans - 1 }
+        $Data = $found[$k].Data; if (-not $Game) { $Game = $found[$k].Game }
+    }
 }
-if (-not $Data) { $Data = Read-Host 'VODKA data folder (the one with 7952987A\saves inside)' }
+$asked = $false
+if (-not $Data) { $Data = Read-Host 'VODKA data folder (the one with 7952987A\saves inside)'; $asked = $true }
 $SavesRoot = Join-Path $Data "$TITLE\saves"
 if (-not (Test-Path -LiteralPath $SavesRoot)) { Fail "no saves found in $SavesRoot" }
 
 if (-not $Game) {
-    if ($choice -and $choice.game) { $Game = [string]$choice.game }
-    elseif (CfgPath 'gameDir') { $Game = CfgPath 'gameDir' }
+    $tries = @()
+    if ($kept -and $kept.game) { $tries += [string]$kept.game }
+    $tries += (Join-Path (Split-Path (Split-Path $PSScriptRoot)) 'game')   # <game folder>\Vodka\JasonsHouse-Tools -> <game folder>\game
+    $tries += (Split-Path (Split-Path $PSScriptRoot))
+    foreach ($t in $tries) { if ($t -and (Test-Path -LiteralPath (Join-Path $t 'game_scarlett_master.exe'))) { $Game = $t; break } }
 }
 if ($Game -and (Test-Path -LiteralPath $Game -PathType Container)) { $Game = Join-Path $Game 'game_scarlett_master.exe' }
-if (-not $Game -or -not (Test-Path -LiteralPath $Game)) { $Game = Read-Host 'Full path of game_scarlett_master.exe' }
+if (-not $Game -or -not (Test-Path -LiteralPath $Game)) { $Game = Read-Host 'Full path of game_scarlett_master.exe'; $asked = $true }
 if (-not (Test-Path -LiteralPath $Game)) { Fail "game exe not found: $Game" }
+if ($asked) { try { @{ data = $Data; game = $Game } | ConvertTo-Json | Set-Content -LiteralPath $Remember -Encoding UTF8 } catch {} }
 
 $Packer = Join-Path $PSScriptRoot 'jh-savepack.exe'
 if (-not (Test-Path -LiteralPath $Packer)) { Fail "jh-savepack.exe is missing next to this tool ($Packer)" }
@@ -112,7 +145,7 @@ if (-not $Slot) {
     $i = 0
     foreach ($s in $slots) { $i++; Say ('  {0,2}. {1}  {2,-40} {3,5:N1}%  {4:yyyy-MM-dd HH:mm}' -f $i, $s.Name, $s.Title, $s.Pct, $s.Time) }
     Say ''
-    Say 'Tip: the game also autosaves into one of these slots. Pick a save you made by hand, then load it in game.'
+    Say 'Tip: when the game starts it loads your newest save (often the autosave). Pick that one, or pick any save and load it from the Load menu.'
     $pick = Read-Host 'Number of the save to give Jason his house'
     if ($pick -notmatch '^\d+$' -or [int]$pick -lt 1 -or [int]$pick -gt $slots.Count) { Fail 'no such number' }
     $S = $slots[[int]$pick - 1]
