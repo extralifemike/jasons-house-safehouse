@@ -1,16 +1,16 @@
 # Own Jason's House - gives Jason his Key Lento house back in a GTA VI (VODKA) story save.
-# Part of "Jason's House - A Post-Chapter 1 Safehouse" v1.2.
+# Part of "Jason's House - A Post-Chapter 1 Safehouse" v1.3.
 #
 # What it changes in the save you pick (nothing else):
 #   1. Adds the house to Lucia's inventory as an owned property, exactly as every Chapter 1 save has it:
 #      property 0x85e736e9 under property_storage, with its parking container 0x29a5f3a0 and garage 0xb614395b.
 #   2. Sets the house's estate entry (0x4fdf20e8) flag 0x67d26872 from 0 to 1, as in Chapter 1.
-# The save is decrypted and encrypted again by GTA6SaveEditor's own packer (GTA6SaveEditor-Xbox, its
-# "--mod xbox_crypt" helper), which uses your own game_scarlett_master.exe. It is written as a NEW version of
+# The save is decrypted and encrypted again by jh-savepack.exe (next to this file): a C port of the packer from
+# GTA6SaveEditor (Astra XO by JazzBuzz, GPL-3.0), which uses your own game_scarlett_master.exe. No save editor needed. It is written as a NEW version of
 # the slot (v<N+1>) next to the old one, so the old version stays on disk; a backup of every save is made first.
 #
 # Usage: double-click Own-JasonsHouse.bat, or
-#   powershell -ExecutionPolicy Bypass -File Own-JasonsHouse.ps1 [-Slot SARC0012] [-Editor <GTA6SaveEditor.exe>] [-Game <game_scarlett_master.exe>] [-Data <VODKA data folder>]
+#   powershell -ExecutionPolicy Bypass -File Own-JasonsHouse.ps1 [-Slot SARC0012] [-Game <game_scarlett_master.exe>] [-Data <VODKA data folder>]
 param(
     [string]$Slot = '',
     [string]$Editor = '',
@@ -56,28 +56,11 @@ if ($Game -and (Test-Path -LiteralPath $Game -PathType Container)) { $Game = Joi
 if (-not $Game -or -not (Test-Path -LiteralPath $Game)) { $Game = Read-Host 'Full path of game_scarlett_master.exe' }
 if (-not (Test-Path -LiteralPath $Game)) { Fail "game exe not found: $Game" }
 
-if (-not $Editor) {
-    $cands = @((Join-Path $PSScriptRoot 'GTA6SaveEditor-Xbox\GTA6SaveEditor.exe'),
-               (Join-Path $env:USERPROFILE 'Downloads\GTA6SaveEditor-Xbox\GTA6SaveEditor.exe'),
-               (Join-Path $env:USERPROFILE 'Desktop\GTA6SaveEditor-Xbox\GTA6SaveEditor.exe'))
-    foreach ($c in $cands) { if (Test-Path -LiteralPath $c) { $Editor = $c; break } }
-    if (-not $Editor) {
-        foreach ($d in @((Join-Path $env:USERPROFILE 'Downloads'), (Join-Path $env:USERPROFILE 'Desktop'), $PSScriptRoot)) {
-            if (-not (Test-Path -LiteralPath $d)) { continue }
-            $hit = Get-ChildItem -LiteralPath $d -Filter 'GTA6SaveEditor.exe' -Recurse -Depth 3 -ErrorAction SilentlyContinue | Select-Object -First 1
-            if ($hit) { $Editor = $hit.FullName; break }
-        }
-    }
-}
-if (-not $Editor -or -not (Test-Path -LiteralPath $Editor)) {
-    Say 'This tool uses GTA6SaveEditor (Xbox / VODKA edition) to decrypt and encrypt the save:'
-    Say '  https://github.com/quzopl/astraxo-gta6-save-editor/releases  (GTA6SaveEditor-Xbox-win64.zip, extract it)'
-    $Editor = Read-Host 'Full path of GTA6SaveEditor.exe'
-}
-if (-not (Test-Path -LiteralPath $Editor)) { Fail "GTA6SaveEditor.exe not found: $Editor" }
+$Packer = Join-Path $PSScriptRoot 'jh-savepack.exe'
+if (-not (Test-Path -LiteralPath $Packer)) { Fail "jh-savepack.exe is missing next to this tool ($Packer)" }
 Say "Saves : $SavesRoot"
 Say "Game  : $Game"
-Say "Editor: $Editor"
+Say "Packer: $Packer"
 
 foreach ($p in 'vodka','vodka-official','vodka-launcher','game_scarlett_master') {
     if (Get-Process -Name $p -ErrorAction SilentlyContinue) { Fail "$p is running. Close the game and VODKA first." }
@@ -149,8 +132,8 @@ Copy-Item -LiteralPath $SavesRoot -Destination $Backup -Recurse
 if (-not (Test-Path -LiteralPath (Join-Path $Backup (Split-Path -Leaf (Split-Path -Parent (Split-Path -Parent $S.Dir)))))) { Fail 'the backup did not complete' }
 
 function Helper([string[]]$a) {
-    $o = & $Editor --mod xbox_crypt @a 2>&1 | Out-String
-    if ($o -notmatch '"ok":\s*true') { Fail ("the save editor's packer said: " + $o.Trim()) }
+    $o = & $Packer @a 2>&1 | Out-String
+    if ($o -notmatch '"ok":\s*true') { Fail ("jh-savepack said: " + $o.Trim()) }
 }
 $old0 = Join-Path $S.Ver.FullName "$($S.Data)"; $old1 = Join-Path $S.Ver.FullName "$($S.Head)"
 $inJ = Join-Path $Work 'in.jsav'; $outJ = Join-Path $Work 'out.jsav'
