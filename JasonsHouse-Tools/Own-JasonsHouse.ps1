@@ -1,16 +1,16 @@
 # Own Jason's House - gives Jason his Key Lento house back in a GTA VI (VODKA) story save.
-# Part of "Jason's House - A Post-Chapter 1 Safehouse" v1.2.
+# Part of "Jason's House - A Post-Chapter 1 Safehouse" v1.3.
 #
 # What it changes in the save you pick (nothing else):
 #   1. Adds the house to Lucia's inventory as an owned property, exactly as every Chapter 1 save has it:
 #      property 0x85e736e9 under property_storage, with its parking container 0x29a5f3a0 and garage 0xb614395b.
 #   2. Sets the house's estate entry (0x4fdf20e8) flag 0x67d26872 from 0 to 1, as in Chapter 1.
-# The save is decrypted and encrypted again by GTA6SaveEditor's own packer (GTA6SaveEditor-Xbox, its
-# "--mod xbox_crypt" helper), which uses your own game_scarlett_master.exe. It is written as a NEW version of
+# The save is decrypted and encrypted again by jh-savepack.exe (next to this file): a C port of the packer from
+# GTA6SaveEditor (Astra XO by JazzBuzz, GPL-3.0), which uses your own game_scarlett_master.exe. No save editor needed. It is written as a NEW version of
 # the slot (v<N+1>) next to the old one, so the old version stays on disk; a backup of every save is made first.
 #
 # Usage: double-click Own-JasonsHouse.bat, or
-#   powershell -ExecutionPolicy Bypass -File Own-JasonsHouse.ps1 [-Slot SARC0012] [-Editor <GTA6SaveEditor.exe>] [-Game <game_scarlett_master.exe>] [-Data <VODKA data folder>]
+#   powershell -ExecutionPolicy Bypass -File Own-JasonsHouse.ps1 [-Slot SARC0012] [-Game <game_scarlett_master.exe>] [-Data <VODKA data folder>]
 param(
     [string]$Slot = '',
     [string]$Editor = '',
@@ -27,57 +27,73 @@ function Say($t) { Write-Host $t }
 function Fail($t) { Write-Host ''; Write-Host "STOPPED: $t" -ForegroundColor Red; Write-Host 'Nothing was written to your saves.'; exit 1 }
 
 # ---------------- where things are ----------------
+# No fixed folder names: VODKA builds name their AppData folder differently (app.skuza.vodka, app.vglalala.vodka-rdna,
+# larp, ...). Every launcher-config.json and every data\7952987A\saves under AppData\Roaming and AppData\Local is
+# looked at; the saves folder with the most recently written save is the one in use. If there is more than one,
+# the player is shown them all and can pick another. -Data / -Game override, and a path typed once is remembered in
+# jh-paths.json next to this tool.
 function Read-Json($p) { try { return Get-Content -LiteralPath $p -Raw -Encoding UTF8 | ConvertFrom-Json } catch { return $null } }
-$cfg = Read-Json (Join-Path $env:APPDATA 'app.skuza.vodka\launcher-config.json')
-$choice = Read-Json (Join-Path $env:USERPROFILE 'GTA6SaveEditor\xbox_paths.json')
-function CfgPath($key) {
-    if (-not $cfg) { return $null }
-    if ($cfg.paths -and $cfg.paths.$key) { return [string]$cfg.paths.$key }
-    if ($cfg.$key) { return [string]$cfg.$key }
-    return $null
+$Remember = Join-Path $PSScriptRoot 'jh-paths.json'
+$kept = Read-Json $Remember
+$found = @()   # @{ Data; Game; Newest }
+function Add-Found([string]$d, [string]$g) {
+    if (-not $d) { return }
+    $sr = Join-Path $d "$TITLE\saves"
+    if (-not (Test-Path -LiteralPath $sr -PathType Container)) { return }
+    $full = (Resolve-Path -LiteralPath $d).Path
+    foreach ($f in $script:found) { if ($f.Data -eq $full) { if ($g -and -not $f.Game) { $f.Game = $g }; return } }
+    $newest = Get-ChildItem -LiteralPath $sr -Recurse -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    $script:found += [pscustomobject]@{ Data = $full; Game = $g; Newest = $(if ($newest) { $newest.LastWriteTime } else { [datetime]::MinValue }) }
 }
 if (-not $Data) {
-    $tries = @()
-    if ($choice -and $choice.data) { $tries += [string]$choice.data }
-    if (CfgPath 'dataDir') { $tries += (CfgPath 'dataDir') }
-    if (CfgPath 'larpExe') { $tries += (Join-Path (Split-Path (CfgPath 'larpExe')) 'data') }
-    if ($env:LOCALAPPDATA) { $tries += (Join-Path $env:LOCALAPPDATA 'larp\data') }
-    foreach ($t in $tries) { if ($t -and (Test-Path -LiteralPath (Join-Path $t "$TITLE\saves"))) { $Data = $t; break } }
+    if ($kept -and $kept.data) { Add-Found ([string]$kept.data) ([string]$kept.game) }
+    foreach ($root in @($env:APPDATA, $env:LOCALAPPDATA)) {
+        if (-not $root -or -not (Test-Path -LiteralPath $root)) { continue }
+        foreach ($app in Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue) {
+            $c = Read-Json (Join-Path $app.FullName 'launcher-config.json')
+            $cd = $null; $cg = $null
+            if ($c) {
+                $pp = if ($c.paths) { $c.paths } else { $c }
+                if ($pp.dataDir) { $cd = [string]$pp.dataDir }
+                if ($pp.gameDir) { $cg = [string]$pp.gameDir }
+                if (-not $cd -and $pp.larpExe) { $cd = Join-Path (Split-Path ([string]$pp.larpExe)) 'data' }
+            }
+            if ($cd) { Add-Found $cd $cg }
+            Add-Found (Join-Path $app.FullName 'data') $cg
+        }
+    }
+    $found = @($found | Sort-Object Newest -Descending)
+    if ($found.Count -eq 1) { $Data = $found[0].Data; if (-not $Game) { $Game = $found[0].Game } }
+    elseif ($found.Count -gt 1) {
+        Say 'Found GTA VI saves in more than one place (newest first):'
+        for ($i = 0; $i -lt $found.Count; $i++) { Say ('  {0}. {1}   (last save {2:yyyy-MM-dd HH:mm})' -f ($i + 1), $found[$i].Data, $found[$i].Newest) }
+        $ans = Read-Host 'Press Enter for 1 (the one you played last), or type another number'
+        $k = 0; if ($ans -match '^\d+$' -and [int]$ans -ge 1 -and [int]$ans -le $found.Count) { $k = [int]$ans - 1 }
+        $Data = $found[$k].Data; if (-not $Game) { $Game = $found[$k].Game }
+    }
 }
-if (-not $Data) { $Data = Read-Host 'VODKA data folder (the one with 7952987A\saves inside)' }
+$asked = $false
+if (-not $Data) { $Data = Read-Host 'VODKA data folder (the one with 7952987A\saves inside)'; $asked = $true }
 $SavesRoot = Join-Path $Data "$TITLE\saves"
 if (-not (Test-Path -LiteralPath $SavesRoot)) { Fail "no saves found in $SavesRoot" }
 
 if (-not $Game) {
-    if ($choice -and $choice.game) { $Game = [string]$choice.game }
-    elseif (CfgPath 'gameDir') { $Game = CfgPath 'gameDir' }
+    $tries = @()
+    if ($kept -and $kept.game) { $tries += [string]$kept.game }
+    $tries += (Join-Path (Split-Path (Split-Path $PSScriptRoot)) 'game')   # <game folder>\Vodka\JasonsHouse-Tools -> <game folder>\game
+    $tries += (Split-Path (Split-Path $PSScriptRoot))
+    foreach ($t in $tries) { if ($t -and (Test-Path -LiteralPath (Join-Path $t 'game_scarlett_master.exe'))) { $Game = $t; break } }
 }
 if ($Game -and (Test-Path -LiteralPath $Game -PathType Container)) { $Game = Join-Path $Game 'game_scarlett_master.exe' }
-if (-not $Game -or -not (Test-Path -LiteralPath $Game)) { $Game = Read-Host 'Full path of game_scarlett_master.exe' }
+if (-not $Game -or -not (Test-Path -LiteralPath $Game)) { $Game = Read-Host 'Full path of game_scarlett_master.exe'; $asked = $true }
 if (-not (Test-Path -LiteralPath $Game)) { Fail "game exe not found: $Game" }
+if ($asked) { try { @{ data = $Data; game = $Game } | ConvertTo-Json | Set-Content -LiteralPath $Remember -Encoding UTF8 } catch {} }
 
-if (-not $Editor) {
-    $cands = @((Join-Path $PSScriptRoot 'GTA6SaveEditor-Xbox\GTA6SaveEditor.exe'),
-               (Join-Path $env:USERPROFILE 'Downloads\GTA6SaveEditor-Xbox\GTA6SaveEditor.exe'),
-               (Join-Path $env:USERPROFILE 'Desktop\GTA6SaveEditor-Xbox\GTA6SaveEditor.exe'))
-    foreach ($c in $cands) { if (Test-Path -LiteralPath $c) { $Editor = $c; break } }
-    if (-not $Editor) {
-        foreach ($d in @((Join-Path $env:USERPROFILE 'Downloads'), (Join-Path $env:USERPROFILE 'Desktop'), $PSScriptRoot)) {
-            if (-not (Test-Path -LiteralPath $d)) { continue }
-            $hit = Get-ChildItem -LiteralPath $d -Filter 'GTA6SaveEditor.exe' -Recurse -Depth 3 -ErrorAction SilentlyContinue | Select-Object -First 1
-            if ($hit) { $Editor = $hit.FullName; break }
-        }
-    }
-}
-if (-not $Editor -or -not (Test-Path -LiteralPath $Editor)) {
-    Say 'This tool uses GTA6SaveEditor (Xbox / VODKA edition) to decrypt and encrypt the save:'
-    Say '  https://github.com/quzopl/astraxo-gta6-save-editor/releases  (GTA6SaveEditor-Xbox-win64.zip, extract it)'
-    $Editor = Read-Host 'Full path of GTA6SaveEditor.exe'
-}
-if (-not (Test-Path -LiteralPath $Editor)) { Fail "GTA6SaveEditor.exe not found: $Editor" }
+$Packer = Join-Path $PSScriptRoot 'jh-savepack.exe'
+if (-not (Test-Path -LiteralPath $Packer)) { Fail "jh-savepack.exe is missing next to this tool ($Packer)" }
 Say "Saves : $SavesRoot"
 Say "Game  : $Game"
-Say "Editor: $Editor"
+Say "Packer: $Packer"
 
 foreach ($p in 'vodka','vodka-official','vodka-launcher','game_scarlett_master') {
     if (Get-Process -Name $p -ErrorAction SilentlyContinue) { Fail "$p is running. Close the game and VODKA first." }
@@ -123,13 +139,58 @@ foreach ($user in Get-ChildItem -LiteralPath $SavesRoot -Directory) {
 }
 $slots = $slots | Sort-Object Name
 if (-not $slots) { Fail 'no story saves found' }
+
+# Which saves already have the house: the same test as the edit below (house property 0x85e736e9 in the property
+# slot of the inventory's main list, and no estate entry 0x4fdf20e8 left with its flag at 0), on each save's newest
+# version, decrypted by jh-savepack into a temp file that is deleted right after.
+function Get-HouseMark($s) {
+    $tmp = Join-Path $env:TEMP ("jh-look-" + [guid]::NewGuid().ToString('N') + '.jsav')
+    try {
+        $o = & $Packer unpack $Game (Join-Path $s.Ver.FullName "$($s.Data)") $tmp 2>&1 | Out-String
+        if ($o -notmatch '"ok":\s*true' -or -not (Test-Path -LiteralPath $tmp)) { return '?' }
+        $b = [IO.File]::ReadAllBytes($tmp)
+        if ($L1.GetString($b, 0, 4) -ne 'JSAV') { return '?' }
+        $n = [BitConverter]::ToUInt32($b, 8) + [BitConverter]::ToUInt32($b, 12)
+        $inv = $null; $flagOff = $false
+        for ($i = 0; $i -lt $n; $i++) {
+            $o2 = 16 + 20 * $i
+            $txt = $L1.GetString($b, [BitConverter]::ToUInt32($b, $o2 + 12), [BitConverter]::ToUInt32($b, $o2 + 16))
+            if ([BitConverter]::ToUInt32($b, $o2) -eq [uint32]3556088414) { $inv = $txt }
+            if ($txt.Contains('{"$key":"0x4fdf20e8","$0x67d26872":0,')) { $flagOff = $true }
+        }
+        if (-not $inv) { return '?' }
+        $p0 = $inv.IndexOf('"$0x789bdd41":'); if ($p0 -lt 0) { return '?' }
+        $m0 = $inv.IndexOf('"$0xfc8f2620":', $p0 + 1); if ($m0 -lt 0) { return '?' }
+        $cols = @{}
+        foreach ($key in '$0xbe8e255c', '$0x12ae4287') {
+            $k = $inv.IndexOf('"' + $key + '":', $m0); if ($k -lt 0) { return '?' }
+            $a = $inv.IndexOf('[', $k); $z = $inv.IndexOf(']', $a)
+            $cols[$key] = @($inv.Substring($a + 1, $z - $a - 1).Split(',') | ForEach-Object { $_.Trim() })
+        }
+        $it = $cols['$0xbe8e255c']; $sl = $cols['$0x12ae4287']
+        if ($it.Count -ne $sl.Count) { return '?' }
+        for ($i = 0; $i -lt $it.Count; $i++) {
+            if ($it[$i] -eq '2246522601' -and $sl[$i] -eq '3919519363') { if ($flagOff) { return 'part' } else { return 'yes' } }
+        }
+        return 'no'
+    } catch { return '?' } finally { Remove-Item -LiteralPath $tmp -ErrorAction SilentlyContinue }
+}
 if (-not $Slot) {
+    Say ''
+    Write-Host -NoNewline ('Checking which of your {0} saves already have the house' -f $slots.Count)
+    foreach ($s in $slots) { $s | Add-Member -NotePropertyName House -NotePropertyValue (Get-HouseMark $s) -Force; Write-Host -NoNewline '.' }
+    Say ''
     Say ''
     Say 'Your story saves:'
     $i = 0
-    foreach ($s in $slots) { $i++; Say ('  {0,2}. {1}  {2,-40} {3,5:N1}%  {4:yyyy-MM-dd HH:mm}' -f $i, $s.Name, $s.Title, $s.Pct, $s.Time) }
+    foreach ($s in $slots) {
+        $i++
+        $mark = switch ($s.House) { 'yes' { '[has the house]' } 'part' { '[house, not finished]' } '?' { '[could not check]' } default { '' } }
+        $line = '  {0,2}. {1}  {2,-40} {3,5:N1}%  {4:yyyy-MM-dd HH:mm}  {5}' -f $i, $s.Name, $s.Title, $s.Pct, $s.Time, $mark
+        if ($s.House -eq 'yes') { Write-Host $line -ForegroundColor Green } else { Say $line }
+    }
     Say ''
-    Say 'Tip: the game also autosaves into one of these slots. Pick a save you made by hand, then load it in game.'
+    Say 'Tip: when the game starts it loads your newest save (often the autosave). Pick that one, or pick any save and load it from the Load menu.'
     $pick = Read-Host 'Number of the save to give Jason his house'
     if ($pick -notmatch '^\d+$' -or [int]$pick -lt 1 -or [int]$pick -gt $slots.Count) { Fail 'no such number' }
     $S = $slots[[int]$pick - 1]
@@ -149,8 +210,8 @@ Copy-Item -LiteralPath $SavesRoot -Destination $Backup -Recurse
 if (-not (Test-Path -LiteralPath (Join-Path $Backup (Split-Path -Leaf (Split-Path -Parent (Split-Path -Parent $S.Dir)))))) { Fail 'the backup did not complete' }
 
 function Helper([string[]]$a) {
-    $o = & $Editor --mod xbox_crypt @a 2>&1 | Out-String
-    if ($o -notmatch '"ok":\s*true') { Fail ("the save editor's packer said: " + $o.Trim()) }
+    $o = & $Packer @a 2>&1 | Out-String
+    if ($o -notmatch '"ok":\s*true') { Fail ("jh-savepack said: " + $o.Trim()) }
 }
 $old0 = Join-Path $S.Ver.FullName "$($S.Data)"; $old1 = Join-Path $S.Ver.FullName "$($S.Head)"
 $inJ = Join-Path $Work 'in.jsav'; $outJ = Join-Path $Work 'out.jsav'
