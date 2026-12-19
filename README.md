@@ -34,6 +34,8 @@ Only two things in the save you pick, both copied from how every Chapter 1 save 
 
 It decrypts and re-encrypts the save with `jh-savepack.exe`, using your own game files (no keys are included), reads the result back to check it, and only then writes it. If anything doesn't check out it stops and writes nothing.
 
+**If Windows or your antivirus warns about `jh-savepack.exe`:** it is small, new and unsigned, and it loads your game's own file into memory to use the game's save encryption, which some antivirus programs treat as suspicious. Its full source is in `JasonsHouse-Tools/source`, so you can read it or build it yourself.
+
 **Undo:** delete the new version folder it names (for example `...\SARC0012~...\v3`; the old `v2` is still there), or put back the backup from `Documents\JasonsHouse-backups`.
 
 ## Settings (top of `scripts\jasons_house_safehouse.luau`)
